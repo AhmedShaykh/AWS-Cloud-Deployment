@@ -1,0 +1,16 @@
+{
+  "name": "express-lambda",
+  "version": "1.0.0",
+  "main": "handler.js",
+  "author": "Ahmed Saleem Shaikh",
+  "scripts": {
+    "offline": "sls offline",
+    "deploy": "sls deploy",
+    "remove": "sls remove"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "serverless-http": "^4.0.0",
+    "serverless-offline": "^14.8.5"
+  }
+}

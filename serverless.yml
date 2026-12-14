@@ -1,0 +1,21 @@
+org: ahmedshaykh
+service: express-lambda
+
+provider:
+  name: aws
+  runtime: nodejs24.x
+  architecture: arm64
+  region: ap-southeast-2
+
+functions:
+  api:
+    handler: handler.handler
+    events:
+      - httpApi: "*"
+
+custom:
+  serverless-offline:
+    httpPort: 8000
+
+plugins:
+  - serverless-offline
