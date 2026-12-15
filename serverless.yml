@@ -1,11 +1,17 @@
 org: ahmedshaykh
 service: lambda-serverless-dynamodb
 
+useDotenv: true
+
 provider:
   name: aws
   runtime: nodejs24.x
   architecture: arm64
   region: ap-southeast-2
+
+  environment:
+    JWT_SECRET: ${env:JWT_SECRET}
+
   iam:
     role:
       statements:
@@ -16,13 +22,41 @@ provider:
             - dynamodb:Scan
             - dynamodb:UpdateItem
             - dynamodb:DeleteItem
-          Resource: arn:aws:dynamodb:ap-southeast-2:*:table/tasks
+          Resource:
+            - arn:aws:dynamodb:ap-southeast-2:*:table/tasks
+            - arn:aws:dynamodb:ap-southeast-2:*:table/users
 
 functions:
   api:
     handler: handler.handler
     events:
       - httpApi: "*"
+
+resources:
+  Resources:
+    UsersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: users
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: email
+            AttributeType: S
+        KeySchema:
+          - AttributeName: email
+            KeyType: HASH
+
+    TasksTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: tasks
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
 
 custom:
   serverless-offline:
