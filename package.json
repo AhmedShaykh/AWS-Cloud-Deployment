@@ -1,5 +1,5 @@
 {
-  "name": "express-lambda",
+  "name": "lambda-serverless-dynamodb",
   "version": "1.0.0",
   "main": "handler.js",
   "author": "Ahmed Saleem Shaikh",
@@ -9,6 +9,8 @@
     "remove": "sls remove"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1190.0",
+    "@aws-sdk/lib-dynamodb": "^3.1190.0",
     "express": "^5.2.1",
     "serverless-http": "^4.0.0",
     "serverless-offline": "^14.8.5"
