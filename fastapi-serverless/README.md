@@ -1,0 +1,1 @@
+# AWS FastAPI Lambda Serverless With RDS PostgreSQL API + CloudWatch!

@@ -1,0 +1,10 @@
+{
+  "name": "fastapi-serverless",
+  "version": "1.0.0",
+  "private": true,
+  "author": "Ahmed Saleem Shaikh",
+  "devDependencies": {
+    "serverless": "^4.0.0",
+    "serverless-python-requirements": "^6.1.0"
+  }
+}

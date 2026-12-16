@@ -1,0 +1,55 @@
+org: ahmedshaykh
+service: lambda-serverless-fastapi
+
+useDotenv: true
+
+plugins:
+  - serverless-python-requirements
+
+provider:
+  name: aws
+  runtime: python3.12
+  architecture: arm64
+  region: ap-southeast-2
+  stage: ${opt:stage, 'dev'}
+  memorySize: 512
+  timeout: 29
+  environment:
+    STAGE: ${self:provider.stage}
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - logs:CreateLogGroup
+            - logs:CreateLogStream
+            - logs:PutLogEvents
+          Resource: "*"
+
+custom:
+  pythonRequirements:
+    dockerizePip: false
+    slim: false
+    pipCmdExtraArgs:
+      - "--platform manylinux2014_aarch64"
+      - "--only-binary=:all:"
+      - "--implementation cp"
+      - "--python-version 3.12"
+
+package:
+  patterns:
+    - "!node_modules/**"
+    - "!.venv/**"
+    - "!.env"
+    - "!.git/**"
+    - "!__pycache__/**"
+    - "!package*.json"
+    - "!make.bat"
+    - "!pyproject.toml"
+    - "!uv.lock"
+
+functions:
+  api:
+    handler: main.handler
+    events:
+      - httpApi: "*"

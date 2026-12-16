@@ -1,0 +1,12 @@
+[project]
+name = "lambda-serverless-fastapi"
+version = "1.0.0"
+description = "AWS FastAPI Lambda Serverless with RDS PostgreSQL and CloudWatch"
+authors = [{ name = "Ahmed Saleem Shaikh" }]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "python-dotenv",
+    "fastapi",
+    "uvicorn",
+    "mangum"
+]
