@@ -11,11 +11,12 @@ provider:
   runtime: python3.12
   architecture: arm64
   region: ap-southeast-2
-  stage: ${opt:stage, 'dev'}
+  stage: ${opt:stage, "dev"}
   memorySize: 512
   timeout: 29
   environment:
     STAGE: ${self:provider.stage}
+    DATABASE_URL: ${env:DATABASE_URL}
   iam:
     role:
       statements:
@@ -41,10 +42,12 @@ package:
     - "!node_modules/**"
     - "!.venv/**"
     - "!.env"
+    - "!.env.example"
     - "!.git/**"
     - "!__pycache__/**"
     - "!package*.json"
     - "!make.bat"
+    - "!README.md"
     - "!pyproject.toml"
     - "!uv.lock"
 

@@ -8,5 +8,8 @@ dependencies = [
     "python-dotenv",
     "fastapi",
     "uvicorn",
-    "mangum"
+    "mangum",
+    "pip",
+    "sqlalchemy",
+    "psycopg2-binary"
 ]

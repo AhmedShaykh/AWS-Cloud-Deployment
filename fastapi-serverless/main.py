@@ -1,7 +1,7 @@
 from mangum import Mangum;
 from src.app import app;
 
-handler = Mangum(app)
+handler = Mangum(app, lifespan="auto");
 
 if __name__ == "__main__":
 

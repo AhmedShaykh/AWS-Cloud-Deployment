@@ -3,3 +3,5 @@ fastapi
 uvicorn
 mangum
 pip
+sqlalchemy
+psycopg2-binary
