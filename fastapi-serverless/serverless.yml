@@ -17,6 +17,7 @@ provider:
   environment:
     STAGE: ${self:provider.stage}
     DATABASE_URL: ${env:DATABASE_URL}
+    JWT_SECRET: ${env:JWT_SECRET}
   iam:
     role:
       statements:

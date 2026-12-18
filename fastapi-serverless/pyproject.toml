@@ -11,5 +11,7 @@ dependencies = [
     "mangum",
     "pip",
     "sqlalchemy",
-    "psycopg2-binary"
+    "psycopg2-binary",
+    "pyjwt",
+    "bcrypt"
 ]
