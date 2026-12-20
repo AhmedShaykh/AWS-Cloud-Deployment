@@ -1,0 +1,80 @@
+org: ahmedshaykh
+service: nest-s3-bucket
+
+frameworkVersion: "4"
+
+useDotenv: true
+
+plugins:
+  - serverless-offline
+
+build:
+  esbuild: false
+
+provider:
+  name: aws
+  runtime: nodejs22.x
+  architecture: arm64
+  region: ap-southeast-2
+  stage: ${opt:stage, "dev"}
+  memorySize: 512
+  timeout: 29
+  vpc:
+    securityGroupIds:
+      - sg-0dac64bcc8954fe6b
+    subnetIds:
+      - subnet-03800fbe945953ca4
+      - subnet-00758d3cf67174d08
+  environment:
+    STAGE: ${self:provider.stage}
+    AWS_S3_BUCKET: ${env:AWS_S3_BUCKET}
+    DB_HOST: ${env:DB_HOST}
+    DB_PORT: ${env:DB_PORT, "3306"}
+    DB_USER: ${env:DB_USER}
+    DB_PASSWORD: ${env:DB_PASSWORD}
+    DB_NAME: ${env:DB_NAME}
+    DB_SSL: ${env:DB_SSL, "true"}
+    DB_SYNC: ${env:DB_SYNC, "false"}
+    JWT_SECRET: ${env:JWT_SECRET}
+    JWT_EXPIRES_IN: ${env:JWT_EXPIRES_IN, "7d"}
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - logs:CreateLogGroup
+            - logs:CreateLogStream
+            - logs:PutLogEvents
+          Resource: "*"
+        - Effect: Allow
+          Action:
+            - s3:PutObject
+            - s3:GetObject
+            - s3:DeleteObject
+          Resource: arn:aws:s3:::${env:AWS_S3_BUCKET}/*
+        - Effect: Allow
+          Action:
+            - s3:ListBucket
+          Resource: arn:aws:s3:::${env:AWS_S3_BUCKET}
+
+custom:
+  serverless-offline:
+    httpPort: 3000
+    noPrependStageInUrl: true
+
+package:
+  patterns:
+    - "!src/**"
+    - "!test/**"
+    - "!.env"
+    - "!.env.example"
+    - "!.git/**"
+    - "!*.md"
+    - "!pnpm-lock.yaml"
+    - "!tsconfig*.json"
+
+functions:
+  api:
+    handler: dist/lambda.handler
+    events:
+      - httpApi: "*"
