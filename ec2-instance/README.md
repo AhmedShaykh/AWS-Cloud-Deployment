@@ -18,7 +18,7 @@ Region: `ap-southeast-2` (Sydney) | OS: Ubuntu Server 26.04 LTS | Instance: `t3.
 
 SSH from `0.0.0.0/0` is fine for a demo. For real use, change it to **My IP**.
 
-### User data (optional)
+### User data (optional) - `userData.sh`
 
 Open **Advanced details**, scroll to **User data - optional** and paste the script below. It is optional and changes from case to case. Here it installs Nginx on first boot.
 
@@ -80,7 +80,7 @@ Open `http://<PUBLIC_IPV4_ADDRESS>` in the browser (use `http`, not `https`). Yo
 
 ---
 
-## Step 5: Edit the web app
+## Step 5: Edit & Delete the web app
 
 Nginx serves files from `/var/www/html`. All commands in one place:
 
@@ -91,6 +91,9 @@ ls                            # list files (index.nginx-debian.html)
 sudo nano index.nginx-debian.html   # edit the page
 sudo nano style.css                 # create/edit CSS
 sudo nano script.js                 # create/edit JavaScript
+sudo rm filename                    # delete a file
+sudo rm -r foldername               # delete a folder and its contents
+sudo rm -f filename                 # force delete a file
 ```
 
 Change the file name to create or edit any other file. In nano: `Ctrl + O`, `Enter` to save, `Ctrl + X` to exit.
@@ -170,19 +173,113 @@ Wait for **Running** and **3/3 checks passed**, then open `http://<NEW_PUBLIC_IP
 
 ---
 
-## Step 10: Terminate everything
+## Step 10: Add a volume (Elastic Block Store)
+
+EBS volumes are disks for your instance. Here we check the root volume, create an extra volume, attach it, resize the root volume and set up automatic backups.
+
+### 10.1 Check the existing volume
+
+EC2 -> Instances -> select `ec2-instance-1` -> **Storage** tab -> **Block devices**.
+
+- Root device: `/dev/sda1`, EBS, 8 GiB
+- Volume ID: `vol-0ce03929ad3e704dd` (name it `ec2-volume`)
+
+EC2 -> **Elastic Block Store -> Volumes** shows it as gp3, 8 GiB, IOPS 3000, Throughput 125.
+
+To name a volume, click the pencil icon in the **Name** column and save.
+
+### 10.2 Create a new volume
+
+EC2 -> Elastic Block Store -> Volumes -> **Create volume**.
+
+- Volume type: General Purpose SSD (**gp3**)
+- Size: `2` GiB
+- IOPS: `3000`, Throughput: `125` MiB/s (defaults)
+- Availability Zone: `ap-southeast-2b` (must be the same AZ as the instance)
+- Snapshot ID: **Don't create volume from a snapshot**
+- Multi-AZ configuration and TRIM: leave unticked
+- Click **Create volume**
+
+Then name it `ec2-vol-2`. Volume state shows **Available** (not attached yet).
+
+### 10.3 Attach the volume
+
+1. Select `ec2-vol-2` -> **Actions -> Attach volume**.
+2. Instance: `ec2-instance-1` (only instances in the same AZ are listed).
+3. Device name: `/dev/sdf` (`/dev/sda1` is the root volume, `/dev/sd[f-p]` is for data volumes).
+4. Click **Attach volume**.
+
+Newer Linux kernels may show the device as `/dev/xvdf` inside the server, even if it says `/dev/sdf` here.
+
+Check it: EC2 -> Instances -> `ec2-instance-1` -> **Storage -> Block devices**. You should see both volumes **In-use** and **Attached**:
+
+- `/dev/sda1`, 8 GiB (root)
+- `/dev/sdf`, 2 GiB (new)
+
+### 10.4 Modify (resize) a volume
+
+1. EC2 -> Volumes -> select `ec2-volume` -> **Actions -> Modify volume**.
+2. Size: change `8` to `10` GiB. IOPS and Throughput stay the same.
+3. Click **Modify**.
+
+A volume can only grow, not shrink. While attached, **Attach volume** is greyed out and **Detach volume** is available.
+
+### 10.5 Automatic backups (Data Lifecycle Manager)
+
+EC2 -> Elastic Block Store -> **Lifecycle Manager** -> **Create lifecycle policy**.
+
+**Select policy type**
+
+- Create custom or default policy: **Custom policy**
+- Policy type: **EBS snapshot policy**
+- Click **Next step**
+
+**Step 1: Specify settings**
+
+- Target resource types: **Volume**
+- Target resource tags: key `Name`, value `ec2-vol-2` -> **Add** (the policy backs up every volume with this tag)
+- Policy description: `my server backup`
+- IAM role: **Default role** (`AWSDataLifecycleManagerDefaultRole`, created automatically if missing)
+- Tags: optional, none
+- Policy status: **Enabled**
+- Click **Next**
+
+**Step 2: Configure schedule 1**
+
+- Schedule name: `Schedule 1`
+- Frequency: **Daily**, Every: **24 hours**
+- Starting at: `09:00` (UTC)
+- Retention type: **Count**, Keep: `7` snapshots in standard tier
+- Advanced settings (Tagging, Snapshot archiving, Fast snapshot restore, Cross-Region copy, Cross-account sharing) are optional, leave them as they are
+- Click **Review policy**
+
+**Step 3: Review and create**
+
+Check the policy details and schedule, then click **Create policy**.
+
+You will see **Successfully created lifecycle policy** with a policy ID like `policy-0b4e4d0212bfd0916`, and the policy state is **Enabled**. Snapshots appear in **Elastic Block Store -> Snapshots** after the schedule runs.
+
+---
+
+## Step 11: Terminate everything
 
 Do these in order.
 
-**1. Terminate the instances**
+**1. Delete the lifecycle policy**
+EC2 -> Elastic Block Store -> Lifecycle Manager -> select the policy -> **Actions -> Delete policy** -> confirm. Do this first so it stops creating new snapshots.
+
+**2. Terminate the instances**
 EC2 -> Instances -> select `ec2-server-2` and `ec2-instance-1` -> **Instance state -> Terminate (delete) instance** -> confirm. Wait until both show **Terminated**.
 
-**2. Deregister the AMI**
+**3. Delete the extra volume**
+EC2 -> Elastic Block Store -> Volumes -> select `ec2-vol-2` -> **Actions -> Delete volume** -> confirm. (Root volumes are deleted automatically with the instance, the extra volume stays as **Available** until you delete it.)
+
+**4. Deregister the AMI**
 EC2 -> Images -> AMIs -> select `ec2-instance-2` -> **Actions -> Deregister AMI** -> confirm.
 
-**3. Delete the snapshot**
-EC2 -> Elastic Block Store -> Snapshots -> select the snapshot created for the AMI -> **Actions -> Delete snapshot** -> confirm.
+**5. Delete the snapshots**
+EC2 -> Elastic Block Store -> Snapshots -> select the snapshot created for the AMI and any snapshots created by the lifecycle policy -> **Actions -> Delete snapshot** -> confirm.
 
-**4. Optional**
+**6. Optional**
 - Security Groups: delete `launch-wizard-1`.
 - Key Pairs: delete `ec2-key` if you no longer need it.

@@ -1,4 +1,5 @@
 node_modules
+ec2-key.pem
 .serverless
 .env
 npm-debug.log*
