@@ -1,6 +1,7 @@
 node_modules
 ec2-key.pem
 .serverless
+.venv
 .env
 npm-debug.log*
 yarn-debug.log*
