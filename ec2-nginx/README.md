@@ -1,4 +1,4 @@
-# AWS EC2 First Deployment (Ubuntu + Nginx)
+# AWS EC2 First Deployment With (Ubuntu + Nginx)
 
 Region: `ap-southeast-2` (Sydney) | OS: Ubuntu Server 26.04 LTS | Instance: `t3.micro`
 
