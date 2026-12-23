@@ -3,7 +3,7 @@ setlocal
 
 rem ---------- settings ----------
 rem Python version comes from the .python-version file (one place for uv, Docker and the team)
-set PYTHON_VERSION=3.15
+set PYTHON_VERSION=3.12
 if exist .python-version set /p PYTHON_VERSION=<.python-version
 
 set IMAGE_NAME=fastapi-ec2
@@ -26,6 +26,9 @@ uv sync --python %PYTHON_VERSION% || goto fail
 goto done
 
 :run
+set REDIS_URL=redis://localhost:6379/0
+set KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+set RABBITMQ_URL=amqp://guest:guest@localhost:5672/
 uv run --python %PYTHON_VERSION% uvicorn src.app:app --host localhost --port %PORT% --reload || goto fail
 goto done
 

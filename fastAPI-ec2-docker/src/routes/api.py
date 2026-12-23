@@ -2,16 +2,22 @@ from src.config import KAFKA_BOOTSTRAP_SERVERS, RABBITMQ_URL
 from src.database.redis import redis_client
 from fastapi import APIRouter
 from pydantic import BaseModel
-from kafka import KafkaProducer
+from kafka import KafkaProducer, KafkaConsumer
 import pika
 import json
+import uuid
+
 
 router = APIRouter(prefix="/api", tags=["Individual APIs"])
 
 
 class MessageSchema(BaseModel):
-    key: str
     message: str
+
+
+# Generate Unique ID
+def generate_id():
+    return str(uuid.uuid4())
 
 
 # Kafka Producer
@@ -21,56 +27,198 @@ producer = KafkaProducer(
 )
 
 
-# Redis API
+# Kafka Consumer
+def get_kafka_messages(message_id=None):
+
+    consumer = KafkaConsumer(
+        "fastapi-topic",
+        bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
+        value_deserializer=lambda v: json.loads(v.decode("utf-8")),
+        group_id=f"fastapi-api-{uuid.uuid4()}",
+        auto_offset_reset="earliest",
+        enable_auto_commit=False,
+        consumer_timeout_ms=5000
+    )
+
+    messages = []
+
+    try:
+        for record in consumer:
+            payload = record.value
+
+            if message_id is None or payload.get("id") == message_id:
+                messages.append(payload)
+    finally:
+        consumer.close()
+
+    return messages
+
+
+# Redis POST
 @router.post("/redis")
 def redis_api(data: MessageSchema):
 
-    redis_client.set(data.key, data.message)
+    message_id = generate_id()
 
-    return {
-        "redis": redis_client.get(data.key)
+    payload = {
+        "id": message_id,
+        "message": data.message
     }
 
+    redis_client.set(message_id, json.dumps(payload))
 
-# Kafka API
+    return payload
+
+
+# Redis GET
+@router.get("/redis/{message_id}")
+def get_redis_api(message_id: str):
+
+    value = redis_client.get(message_id)
+
+    if value is None:
+        return {"message": "Data Not Found"}
+
+    if isinstance(value, bytes):
+        value = value.decode("utf-8")
+
+    return json.loads(value)
+
+
+# Kafka POST
 @router.post("/kafka")
 def kafka_api(data: MessageSchema):
 
+    message_id = generate_id()
+
+    payload = {
+        "id": message_id,
+        "message": data.message
+    }
+
     producer.send(
         "fastapi-topic",
-        {
-            "key": data.key,
-            "message": data.message
-        }
-    )
+        payload
+    ).get(timeout=10)
 
     producer.flush()
 
-    return {"kafka": "Message published"}
+    return {
+        **payload,
+        "kafka": "Message published"
+    }
 
 
-# RabbitMQ API
+# Kafka GET ALL
+@router.get("/kafka")
+def get_kafka_api():
+
+    return {
+        "kafka": get_kafka_messages()
+    }
+
+
+# Kafka GET BY ID
+@router.get("/kafka/{message_id}")
+def get_kafka_by_id(message_id: str):
+
+    return {
+        "id": message_id,
+        "kafka": get_kafka_messages(message_id)
+    }
+
+
+# RabbitMQ POST
 @router.post("/rabbitmq")
 def rabbitmq_api(data: MessageSchema):
+
+    message_id = generate_id()
+
+    payload = {
+        "id": message_id,
+        "message": data.message
+    }
 
     connection = pika.BlockingConnection(
         pika.URLParameters(RABBITMQ_URL)
     )
 
-    channel = connection.channel()
+    try:
+        channel = connection.channel()
 
-    channel.queue_declare(
-        queue="fastapi-queue",
-        durable=True
+        channel.queue_declare(
+            queue="fastapi-queue",
+            durable=True
+        )
+
+        channel.basic_publish(
+            exchange="",
+            routing_key="fastapi-queue",
+            body=json.dumps(payload).encode(),
+            properties=pika.BasicProperties(delivery_mode=2)
+        )
+    finally:
+        connection.close()
+
+    return {
+        **payload,
+        "rabbitmq": "Message published"
+    }
+
+
+# RabbitMQ GET
+@router.get("/rabbitmq")
+@router.get("/rabbitmq/{message_id}")
+def get_rabbitmq_api(message_id: str = None):
+
+    connection = pika.BlockingConnection(
+        pika.URLParameters(RABBITMQ_URL)
     )
 
-    channel.basic_publish(
-        exchange="",
-        routing_key="fastapi-queue",
-        body=data.message.encode(),
-        properties=pika.BasicProperties(delivery_mode=2)
-    )
+    try:
+        channel = connection.channel()
 
-    connection.close()
+        channel.queue_declare(
+            queue="fastapi-queue",
+            durable=True
+        )
 
-    return {"rabbitmq": "Message published"}
+        message_count = channel.queue_declare(
+            queue="fastapi-queue",
+            passive=True
+        ).method.message_count
+
+        rabbitmq_result = []
+        delivery_tags = []
+
+        for _ in range(message_count):
+
+            method, properties, body = channel.basic_get(
+                queue="fastapi-queue",
+                auto_ack=False
+            )
+
+            if method is None:
+                break
+
+            delivery_tags.append(method.delivery_tag)
+
+            try:
+                payload = json.loads(body.decode("utf-8"))
+
+                if message_id is None or payload.get("id") == message_id:
+                    rabbitmq_result.append(payload)
+
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                pass
+
+        for tag in delivery_tags:
+            channel.basic_nack(
+                delivery_tag=tag,
+                requeue=True
+            )
+
+    finally:
+        connection.close()
+
+    return {"rabbitmq": rabbitmq_result}

@@ -19,14 +19,14 @@ app.add_middleware(
     allow_headers=["*"]
 );
 
-app.include_router(api_router);
-
-app.include_router(message_router);
-
-@app.get("/")
+@app.get("/", tags=["Main Root API"])
 async def root():
 
     return { "message": "AWS FastAPI EC2 Docker API!" };
+
+app.include_router(api_router);
+
+app.include_router(message_router);
 
 @app.exception_handler(RequestValidationError)
 async def validationExceptionHandler(request: Request, exc: RequestValidationError):
