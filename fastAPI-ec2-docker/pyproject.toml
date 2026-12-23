@@ -1,0 +1,14 @@
+[project]
+name = "fastapi-ec2-docker"
+version = "1.0.0"
+description = "AWS FastAPI EC2 Docker API with Redis, Kafka and RabbitMQ"
+authors = [{ name = "Ahmed Saleem Shaikh" }]
+requires-python = ">=3.15,<3.16"
+dependencies = [
+    "python-dotenv",
+    "fastapi",
+    "uvicorn",
+    "redis",
+    "kafka-python",
+    "pika"
+]
