@@ -1,7 +1,0 @@
-python-dotenv
-fastapi
-uvicorn
-redis
-kafka-python
-pika
-sentry-sdk
