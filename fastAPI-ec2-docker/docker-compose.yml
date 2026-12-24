@@ -28,6 +28,9 @@ services:
   rabbitmq:
     image: rabbitmq:3-management
     container_name: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${UI_USER}
+      RABBITMQ_DEFAULT_PASS: ${UI_PASSWORD}
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -37,3 +40,29 @@ services:
     container_name: redis
     ports:
       - "6379:6379"
+
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:latest
+    container_name: kafka-ui
+    depends_on:
+      - kafka
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      AUTH_TYPE: LOGIN_FORM
+      SPRING_SECURITY_USER_NAME: ${UI_USER}
+      SPRING_SECURITY_USER_PASSWORD: ${UI_PASSWORD}
+
+  redis-ui:
+    image: rediscommander/redis-commander:latest
+    container_name: redis-ui
+    depends_on:
+      - redis
+    ports:
+      - "8081:8081"
+    environment:
+      REDIS_HOSTS: local:redis:6379
+      HTTP_USER: ${UI_USER}
+      HTTP_PASSWORD: ${UI_PASSWORD}

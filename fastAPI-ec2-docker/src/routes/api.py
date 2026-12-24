@@ -1,33 +1,27 @@
-from src.config import KAFKA_BOOTSTRAP_SERVERS, RABBITMQ_URL
-from src.database.redis import redis_client
-from fastapi import APIRouter
-from pydantic import BaseModel
-from kafka import KafkaProducer, KafkaConsumer
-import pika
-import json
-import uuid
+from src.config import KAFKA_BOOTSTRAP_SERVERS, RABBITMQ_URL;
+from kafka import KafkaProducer, KafkaConsumer;
+from src.database.redis import redis_client;
+from src.sentry import captureError;
+from pydantic import BaseModel;
+from fastapi import APIRouter;
+import sentry_sdk;
+import pika;
+import json;
+import uuid;
 
-
-router = APIRouter(prefix="/api", tags=["Individual APIs"])
-
+router = APIRouter(prefix="/api", tags=["Individual APIs"]);
 
 class MessageSchema(BaseModel):
-    message: str
+    message: str;
 
-
-# Generate Unique ID
 def generate_id():
-    return str(uuid.uuid4())
+    return str(uuid.uuid4());
 
-
-# Kafka Producer
 producer = KafkaProducer(
     bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
     value_serializer=lambda v: json.dumps(v).encode("utf-8")
-)
+);
 
-
-# Kafka Consumer
 def get_kafka_messages(message_id=None):
 
     consumer = KafkaConsumer(
@@ -38,187 +32,262 @@ def get_kafka_messages(message_id=None):
         auto_offset_reset="earliest",
         enable_auto_commit=False,
         consumer_timeout_ms=5000
-    )
+    );
 
-    messages = []
+    messages = [];
 
     try:
         for record in consumer:
-            payload = record.value
+            payload = record.value;
 
             if message_id is None or payload.get("id") == message_id:
-                messages.append(payload)
+                messages.append(payload);
+
     finally:
-        consumer.close()
+        consumer.close();
 
-    return messages
+    return messages;
 
-
-# Redis POST
 @router.post("/redis")
+@captureError
 def redis_api(data: MessageSchema):
 
-    message_id = generate_id()
+    message_id = generate_id();
 
     payload = {
         "id": message_id,
         "message": data.message
-    }
+    };
 
-    redis_client.set(message_id, json.dumps(payload))
+    redis_client.set(message_id, json.dumps(payload));
 
-    return payload
+    return payload;
 
+@router.get("/redis")
+@captureError
+def get_all_redis_api():
 
-# Redis GET
+    redis_result = [];
+
+    for key in redis_client.scan_iter():
+
+        value = redis_client.get(key);
+
+        if value is None:
+            continue;
+
+        if isinstance(value, bytes):
+            value = value.decode("utf-8");
+
+        try:
+            redis_result.append(json.loads(value));
+
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            sentry_sdk.capture_exception(e);
+
+    return {"redis": redis_result};
+
 @router.get("/redis/{message_id}")
+@captureError
 def get_redis_api(message_id: str):
 
-    value = redis_client.get(message_id)
+    value = redis_client.get(message_id);
 
     if value is None:
-        return {"message": "Data Not Found"}
+        return {"message": "Data Not Found"};
 
     if isinstance(value, bytes):
-        value = value.decode("utf-8")
+        value = value.decode("utf-8");
 
-    return json.loads(value)
+    return json.loads(value);
 
-
-# Kafka POST
 @router.post("/kafka")
+@captureError
 def kafka_api(data: MessageSchema):
 
-    message_id = generate_id()
+    message_id = generate_id();
 
     payload = {
         "id": message_id,
         "message": data.message
-    }
+    };
 
     producer.send(
         "fastapi-topic",
         payload
-    ).get(timeout=10)
+    ).get(timeout=10);
 
-    producer.flush()
+    producer.flush();
 
     return {
         **payload,
         "kafka": "Message published"
-    }
+    };
 
-
-# Kafka GET ALL
 @router.get("/kafka")
+@captureError
 def get_kafka_api():
 
-    return {
-        "kafka": get_kafka_messages()
-    }
+    return {"kafka": get_kafka_messages()};
 
-
-# Kafka GET BY ID
 @router.get("/kafka/{message_id}")
+@captureError
 def get_kafka_by_id(message_id: str):
 
     return {
         "id": message_id,
         "kafka": get_kafka_messages(message_id)
-    }
+    };
 
-
-# RabbitMQ POST
 @router.post("/rabbitmq")
+@captureError
 def rabbitmq_api(data: MessageSchema):
 
-    message_id = generate_id()
+    message_id = generate_id();
 
     payload = {
         "id": message_id,
         "message": data.message
-    }
+    };
 
     connection = pika.BlockingConnection(
         pika.URLParameters(RABBITMQ_URL)
-    )
+    );
 
     try:
-        channel = connection.channel()
+        channel = connection.channel();
 
         channel.queue_declare(
             queue="fastapi-queue",
             durable=True
-        )
+        );
 
         channel.basic_publish(
             exchange="",
             routing_key="fastapi-queue",
             body=json.dumps(payload).encode(),
             properties=pika.BasicProperties(delivery_mode=2)
-        )
+        );
+
     finally:
-        connection.close()
+        connection.close();
 
     return {
         **payload,
         "rabbitmq": "Message published"
-    }
+    };
 
-
-# RabbitMQ GET
 @router.get("/rabbitmq")
-@router.get("/rabbitmq/{message_id}")
-def get_rabbitmq_api(message_id: str = None):
+@captureError
+def get_all_rabbitmq_api():
 
     connection = pika.BlockingConnection(
         pika.URLParameters(RABBITMQ_URL)
-    )
+    );
 
     try:
-        channel = connection.channel()
+        channel = connection.channel();
 
         channel.queue_declare(
             queue="fastapi-queue",
             durable=True
-        )
+        );
 
         message_count = channel.queue_declare(
             queue="fastapi-queue",
             passive=True
-        ).method.message_count
+        ).method.message_count;
 
-        rabbitmq_result = []
-        delivery_tags = []
+        rabbitmq_result = [];
+
+        delivery_tags = [];
 
         for _ in range(message_count):
 
             method, properties, body = channel.basic_get(
                 queue="fastapi-queue",
                 auto_ack=False
-            )
+            );
 
             if method is None:
-                break
+                break;
 
-            delivery_tags.append(method.delivery_tag)
+            delivery_tags.append(method.delivery_tag);
 
             try:
-                payload = json.loads(body.decode("utf-8"))
+                payload = json.loads(body.decode("utf-8"));
 
-                if message_id is None or payload.get("id") == message_id:
-                    rabbitmq_result.append(payload)
+                rabbitmq_result.append(payload);
 
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                pass
+            except (json.JSONDecodeError, UnicodeDecodeError) as e:
+                sentry_sdk.capture_exception(e);
 
         for tag in delivery_tags:
+
             channel.basic_nack(
                 delivery_tag=tag,
                 requeue=True
-            )
+            );
 
     finally:
-        connection.close()
+        connection.close();
 
-    return {"rabbitmq": rabbitmq_result}
+    return {"rabbitmq": rabbitmq_result};
+
+@router.get("/rabbitmq/{message_id}")
+@captureError
+def get_rabbitmq_by_id_api(message_id: str):
+
+    connection = pika.BlockingConnection(
+        pika.URLParameters(RABBITMQ_URL)
+    );
+
+    try:
+        channel = connection.channel();
+
+        channel.queue_declare(
+            queue="fastapi-queue",
+            durable=True
+        );
+
+        message_count = channel.queue_declare(
+            queue="fastapi-queue",
+            passive=True
+        ).method.message_count;
+
+        rabbitmq_result = [];
+
+        delivery_tags = [];
+
+        for _ in range(message_count):
+
+            method, properties, body = channel.basic_get(
+                queue="fastapi-queue",
+                auto_ack=False
+            );
+
+            if method is None:
+                break;
+
+            delivery_tags.append(method.delivery_tag);
+
+            try:
+                payload = json.loads(body.decode("utf-8"));
+
+                if payload.get("id") == message_id:
+                    rabbitmq_result.append(payload);
+
+            except (json.JSONDecodeError, UnicodeDecodeError) as e:
+                sentry_sdk.capture_exception(e);
+
+        for tag in delivery_tags:
+
+            channel.basic_nack(
+                delivery_tag=tag,
+                requeue=True
+            );
+
+    finally:
+        connection.close();
+
+    return {"rabbitmq": rabbitmq_result};

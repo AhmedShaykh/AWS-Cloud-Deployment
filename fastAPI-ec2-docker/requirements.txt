@@ -4,3 +4,4 @@ uvicorn
 redis
 kafka-python
 pika
+sentry-sdk

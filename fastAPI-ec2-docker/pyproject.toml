@@ -10,5 +10,6 @@ dependencies = [
     "uvicorn",
     "redis",
     "kafka-python",
-    "pika"
+    "pika",
+    "sentry-sdk"
 ]

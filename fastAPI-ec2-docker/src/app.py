@@ -1,13 +1,21 @@
 from src.routes.message import router as message_router;
+from src.config import SENTRY_DSN, SENTRY_ENVIRONMENT;
 from fastapi.exceptions import RequestValidationError;
-from src.routes.api import router as api_router;
 from fastapi.middleware.cors import CORSMiddleware;
+from src.routes.api import router as api_router;
 from fastapi.responses import JSONResponse;
 from fastapi import FastAPI, Request;
+import sentry_sdk;
+
+sentry_sdk.init(
+    dsn=SENTRY_DSN,
+    environment=SENTRY_ENVIRONMENT,
+    traces_sample_rate=0.1
+);
 
 app = FastAPI(
     title="XYFORA FastAPI EC2 Docker API",
-    description="FastAPI REST API with Redis, Kafka and RabbitMQ, running in Docker on AWS EC2.",
+    description="FastAPI REST API with Redis, Kafka and RabbitMQ, Running in Docker on AWS EC2.",
     version="1.0.0"
 );
 
@@ -19,14 +27,14 @@ app.add_middleware(
     allow_headers=["*"]
 );
 
-@app.get("/", tags=["Main Root API"])
-async def root():
-
-    return { "message": "AWS FastAPI EC2 Docker API!" };
-
 app.include_router(api_router);
 
 app.include_router(message_router);
+
+@app.get("/sentry-debug")
+def triggerSentryError():
+
+    raise Exception("Sentry Test Error: XYFORA FastAPI");
 
 @app.exception_handler(RequestValidationError)
 async def validationExceptionHandler(request: Request, exc: RequestValidationError):
@@ -50,4 +58,7 @@ async def validationExceptionHandler(request: Request, exc: RequestValidationErr
 @app.exception_handler(404)
 async def notFoundHandler(request: Request, exc):
 
-    return JSONResponse(status_code=404, content={ "error": "Not Found" });
+    return JSONResponse(
+        status_code=404,
+        content={ "error": "Not Found" }
+    );

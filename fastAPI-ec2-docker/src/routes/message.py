@@ -1,33 +1,27 @@
-from src.config import KAFKA_BOOTSTRAP_SERVERS, RABBITMQ_URL
-from src.database.redis import redis_client
-from fastapi import APIRouter
-from pydantic import BaseModel
-from kafka import KafkaProducer, KafkaConsumer
-import pika
-import json
-import uuid
+from src.config import KAFKA_BOOTSTRAP_SERVERS, RABBITMQ_URL;
+from kafka import KafkaProducer, KafkaConsumer;
+from src.database.redis import redis_client;
+from src.sentry import captureError;
+from pydantic import BaseModel;
+from fastapi import APIRouter;
+import sentry_sdk;
+import pika;
+import json;
+import uuid;
 
-
-router = APIRouter(prefix="/api", tags=["Unified Message API"])
-
+router = APIRouter(prefix="/api", tags=["Unified Message API"]);
 
 class MessageSchema(BaseModel):
-    message: str
+    message: str;
 
-
-# Generate Unique ID
 def generate_id():
-    return str(uuid.uuid4())
+    return str(uuid.uuid4());
 
-
-# Kafka Producer
 producer = KafkaProducer(
     bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
     value_serializer=lambda v: json.dumps(v).encode("utf-8")
-)
+);
 
-
-# Kafka Consumer
 def get_kafka_messages(message_id):
 
     consumer = KafkaConsumer(
@@ -38,71 +32,67 @@ def get_kafka_messages(message_id):
         auto_offset_reset="earliest",
         enable_auto_commit=False,
         consumer_timeout_ms=5000
-    )
+    );
 
-    kafka_result = []
+    kafka_result = [];
 
     try:
         for record in consumer:
 
-            payload = record.value
+            payload = record.value;
 
             if payload.get("id") == message_id:
-                kafka_result.append(payload)
+                kafka_result.append(payload);
 
     finally:
-        consumer.close()
+        consumer.close();
 
-    return kafka_result
+    return kafka_result;
 
-
-# Unified POST
 @router.post("/message")
+@captureError
 def send_message(data: MessageSchema):
 
-    message_id = generate_id()
+    message_id = generate_id();
 
     payload = {
         "id": message_id,
         "message": data.message
-    }
+    };
 
-    # Redis
     redis_client.set(
         f"message:{message_id}",
         json.dumps(payload)
-    )
+    );
 
-    # Kafka
     producer.send(
         "fastapi-topic",
         payload
-    ).get(timeout=10)
+    ).get(timeout=10);
 
-    producer.flush()
+    producer.flush();
 
-    # RabbitMQ
     connection = pika.BlockingConnection(
         pika.URLParameters(RABBITMQ_URL)
-    )
+    );
 
     try:
-        channel = connection.channel()
+        channel = connection.channel();
 
         channel.queue_declare(
             queue="fastapi-queue",
             durable=True
-        )
+        );
 
         channel.basic_publish(
             exchange="",
             routing_key="fastapi-queue",
             body=json.dumps(payload).encode(),
             properties=pika.BasicProperties(delivery_mode=2)
-        )
+        );
 
     finally:
-        connection.close()
+        connection.close();
 
     return {
         "id": message_id,
@@ -110,83 +100,80 @@ def send_message(data: MessageSchema):
         "redis": "Saved",
         "kafka": "Published",
         "rabbitmq": "Published"
-    }
+    };
 
-
-# Unified GET
 @router.get("/message/{message_id}")
+@captureError
 def get_message(message_id: str):
 
-    # Redis
     redis_data = redis_client.get(
         f"message:{message_id}"
-    )
+    );
 
     if isinstance(redis_data, bytes):
-        redis_data = redis_data.decode("utf-8")
+        redis_data = redis_data.decode("utf-8");
 
     redis_result = (
         json.loads(redis_data)
         if redis_data else None
-    )
+    );
 
-    # Kafka
-    kafka_result = get_kafka_messages(message_id)
+    kafka_result = get_kafka_messages(message_id);
 
-    # RabbitMQ
     connection = pika.BlockingConnection(
         pika.URLParameters(RABBITMQ_URL)
-    )
+    );
 
     try:
-        channel = connection.channel()
+        channel = connection.channel();
 
         channel.queue_declare(
             queue="fastapi-queue",
             durable=True
-        )
+        );
 
         message_count = channel.queue_declare(
             queue="fastapi-queue",
             passive=True
-        ).method.message_count
+        ).method.message_count;
 
-        rabbitmq_result = []
-        delivery_tags = []
+        rabbitmq_result = [];
+
+        delivery_tags = [];
 
         for _ in range(message_count):
 
             method, properties, body = channel.basic_get(
                 queue="fastapi-queue",
                 auto_ack=False
-            )
+            );
 
             if method is None:
-                break
+                break;
 
-            delivery_tags.append(method.delivery_tag)
+            delivery_tags.append(method.delivery_tag);
 
             try:
-                payload = json.loads(body.decode("utf-8"))
+                payload = json.loads(body.decode("utf-8"));
 
                 if payload.get("id") == message_id:
-                    rabbitmq_result.append(payload)
+                    rabbitmq_result.append(payload);
 
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                pass
+            except (json.JSONDecodeError, UnicodeDecodeError) as e:
+                sentry_sdk.capture_exception(e);
 
         for tag in delivery_tags:
             channel.basic_nack(
                 delivery_tag=tag,
                 requeue=True
-            )
+            );
 
     finally:
-        connection.close()
+        connection.close();
 
     return {
         "id": message_id,
         "redis": redis_result,
         "kafka": kafka_result,
         "rabbitmq": rabbitmq_result
-    }
+    };

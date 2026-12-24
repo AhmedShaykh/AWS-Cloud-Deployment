@@ -1,196 +1,284 @@
-# AWS FastAPI EC2 Docker API with Redis, Kafka + RabbitMQ
+# AWS FastAPI Sentry EC2 Docker Deployment
 
-Python: `3.15` | App port: `8000` | Image name: `fastapi-ec2` | Network: `fastapi-ec2_default`
+Region: `ap-southeast-2` (Sydney) \| API: FastAPI \| Redis, Kafka
+(Zookeeper), RabbitMQ \| Sentry \| EC2 Ubuntu (Docker)
 
-Order of work: create `.env`, start the services, build the image, run the container, then test.
+Deployment order: **PC** (files → services → build → test → push), then
+**EC2** (launch → pull → run), and finally **remove everything**.
 
----
+## Endpoints
 
-## Run on GitHub Codespaces (quick steps)
+-   `POST /api/redis`, `GET /api/redis`, `GET /api/redis/:id`
+-   `POST /api/kafka`, `GET /api/kafka`, `GET /api/kafka/:id`
+-   `POST /api/rabbitmq`, `GET /api/rabbitmq`, `GET /api/rabbitmq/:id`
+-   `POST /api/message`, `GET /api/message/:id`
+-   `GET /sentry-debug`
 
-Codespaces is Linux, so use `docker` commands (not `make.bat`). Create the `.env` file first (Step 1).
+------------------------------------------------------------------------
 
-```bash
-# 1. Start Redis, Kafka and RabbitMQ
-docker compose -p fastapi-ec2 up -d
+## Step 1: Create the files on your PC
 
-# 2. Build the image (again after every code change)
-docker build -t fastapi-ec2 .
+### 1.1 `.env`
 
-# 3. Check services, then wait about 30 seconds for Kafka
-docker compose -p fastapi-ec2 ps
-
-# 4. Run the app
-docker run --rm --name fastapi-ec2 --network fastapi-ec2_default -p 8000:8000 --env-file .env -e REDIS_URL=redis://redis:6379/0 -e KAFKA_BOOTSTRAP_SERVERS=kafka:29092 -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ fastapi-ec2
+``` dotenv
+DOCKER_USER=your_dockerhub_username
+UI_USER=admin
+UI_PASSWORD=ChangeThisPass123
+APP_PORT=8000
+SENTRY_DSN=
+SENTRY_ENVIRONMENT=development
 ```
 
-Open port `8000` from the **Ports** tab and add `/docs` to the URL.
+-   Use only letters and numbers in `UI_PASSWORD` because it is included
+    in the RabbitMQ URL.
+-   Make sure `.env` is listed in `.dockerignore`. Otherwise, secrets
+    could be included in the image when it is pushed.
 
-Stop: press `Ctrl + C` (stops the app), then:
+### 1.2 `docker-compose.yml` (use the same file on both your PC and EC2)
 
-```bash
-docker compose -p fastapi-ec2 down
+``` yaml
+name: fastapi-ec2
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.9.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.9.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${UI_USER}
+      RABBITMQ_DEFAULT_PASS: ${UI_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:latest
+    container_name: kafka-ui
+    depends_on:
+      - kafka
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      AUTH_TYPE: LOGIN_FORM
+      SPRING_SECURITY_USER_NAME: ${UI_USER}
+      SPRING_SECURITY_USER_PASSWORD: ${UI_PASSWORD}
+
+  redis-ui:
+    image: rediscommander/redis-commander:latest
+    container_name: redis-ui
+    depends_on:
+      - redis
+    ports:
+      - "8081:8081"
+    environment:
+      REDIS_HOSTS: local:redis:6379
+      HTTP_USER: ${UI_USER}
+      HTTP_PASSWORD: ${UI_PASSWORD}
 ```
 
----
+------------------------------------------------------------------------
 
-## Step 1: Create `.env`
+## Step 2: Run, build, test, and push from your PC
 
-```
-REDIS_URL=redis://localhost:6379/0
+Start Docker Desktop and run these commands from your project folder.
 
-KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+``` bash
+# 1. Remove the old containers and volumes (this deletes local data)
+docker compose down -v --remove-orphans
 
-RABBITMQ_URL=amqp://guest:guest@localhost:5672/
-```
+# 2. Pull the service images
+docker compose pull zookeeper kafka rabbitmq redis kafka-ui redis-ui
 
-Keep `.env` in `.gitignore`. Inside Docker these three values are overridden with the service names (`redis`, `kafka`, `rabbitmq`), because `localhost` means the app container itself.
+# 3. Start the services
+docker compose up -d --wait zookeeper kafka rabbitmq redis kafka-ui redis-ui
 
----
+# 4. Build the application image
+docker compose build fastapi-ec2
 
-## Step 2: Start Redis, Kafka and RabbitMQ
-
-```
-docker compose -p fastapi-ec2 up -d
-docker compose -p fastapi-ec2 ps
-```
-
-`-p fastapi-ec2` creates the network `fastapi-ec2_default`, which the app container joins. All four services (`zookeeper`, `kafka`, `rabbitmq`, `redis`) should be running. Wait about 30 seconds for Kafka to be ready.
-
----
-
-## Step 3: Build the Docker image
-
-```
-make docker-build
+# 5. Start the application container
+docker compose up -d fastapi-ec2
+docker compose ps
+docker compose logs --tail 40 fastapi-ec2
 ```
 
-Or without `make.bat`:
+Test the API at: `http://localhost:8000/docs`
 
-```
-docker build -t fastapi-ec2 .
-```
+If everything works correctly, push the image:
 
-Check the image:
-
-```
-docker images fastapi-ec2
+``` bash
+docker login
+docker compose push fastapi-ec2
 ```
 
-Build the image again after every code change.
+------------------------------------------------------------------------
 
----
+## Step 3: Launch an EC2 instance
 
-## Step 4: Run the container
+Go to EC2 → **Launch instances** (Region: `ap-southeast-2`).
 
-```
-make docker-run
-```
+-   Name: `fastapi-sentry-ec2`
+-   AMI: **Ubuntu Server 26.04 LTS**, 64-bit (x86)
+-   Instance type: **c7i-flex.large**
+-   Key pair: `ec2-key`
+-   Auto-assign public IP: **Enable**
+-   Security group `launch-wizard-1`: allow SSH and HTTP
+-   Storage: **20 GiB**
 
-Or without `make.bat`:
+Click **Launch**, wait for all **3/3 status checks to pass**, and copy
+the **Public IPv4 address**.
 
-```
-docker run --rm --name fastapi-ec2 --network fastapi-ec2_default -p 8000:8000 --env-file .env -e REDIS_URL=redis://redis:6379/0 -e KAFKA_BOOTSTRAP_SERVERS=kafka:29092 -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ fastapi-ec2
-```
+Then select the instance → **Connect** → **EC2 Instance Connect** →
+username: `ubuntu`.
 
-Logs appear in the same terminal. Press `Ctrl + C` to stop.
+------------------------------------------------------------------------
 
----
+## Step 4: Pull and run the application on EC2
 
-## Step 5: Test
+### 4.1 Install Docker
 
-Open `http://localhost:8000/` for the health message and `http://localhost:8000/docs` for the routes.
-
-| Route | Body |
-| ----- | ---- |
-| `POST /api/redis` | `{ "key": "name", "message": "Ahmed" }` |
-| `POST /api/kafka` | `{ "key": "name", "message": "Ahmed" }` |
-| `POST /api/rabbitmq` | `{ "key": "name", "message": "Ahmed" }` |
-
-Verify the data (second terminal):
-
-```
-docker exec redis redis-cli get name
-docker exec kafka kafka-console-consumer --bootstrap-server kafka:29092 --topic fastapi-topic --from-beginning --max-messages 1
-docker exec rabbitmq rabbitmqctl list_queues
+``` bash
+sudo apt-get update
+sudo apt-get install -y docker.io docker-compose-v2
+sudo systemctl enable --now docker
 ```
 
-RabbitMQ dashboard: `http://localhost:15672` (user `guest`, password `guest`).
+### 4.2 Add the project files
 
----
+1.  Remove any old containers and data. Ignore errors the first time if
+    the containers or volumes do not exist:
 
-## Step 6: Clean up
-
+``` bash
+sudo docker rm -f fastapi-ec2 zookeeper kafka rabbitmq redis kafka-ui redis-ui
+sudo docker volume rm fastapi-ec2_rabbitmq-data fastapi-ec2_redis-data fastapi-ec2_kafka-data fastapi-ec2_zk-data fastapi-ec2_zk-log
+rm -f docker-compose.prod.yml
 ```
-docker stop fastapi-ec2
-docker compose -p fastapi-ec2 down
-docker rmi fastapi-ec2
+
+2.  Run `nano docker-compose.yml`, remove the old content, and paste the
+    file from Step 1.2. Save with `Ctrl+O`, press `Enter`, then exit
+    with `Ctrl+X`.
+3.  Run `nano .env` and enter the values from Step 1.1, with these
+    changes:
+
+``` dotenv
+APP_PORT=80
+SENTRY_ENVIRONMENT=production
 ```
 
----
+### 4.3 Pull and start the containers
+
+``` bash
+# Pull all images (the app image is pulled from Docker Hub)
+sudo docker compose pull
+
+# Start the supporting services first
+sudo docker compose up -d --wait zookeeper kafka rabbitmq redis kafka-ui redis-ui
+
+# Start the app without building it on EC2
+sudo docker compose up -d --no-build fastapi-ec2
+
+sudo docker compose ps
+sudo docker compose logs --tail 40 fastapi-ec2
+```
+
+If your Docker Hub repository is private, log in first:
+
+``` bash
+sudo docker login
+```
+
+------------------------------------------------------------------------
+
+## Step 5: Test the deployment
+
+-   API documentation: `http://YOUR_PUBLIC_IP/docs`
+-   Send a request to `POST /api/message`, then retrieve it using
+    `GET /api/message/:id`.
+-   If you need the management UIs, add ports `8080`, `8081`, and
+    `15672` to the EC2 security group. Set the source to **My IP only**.
+-   Kafka UI: `:8080`
+-   Redis UI: `:8081`
+-   RabbitMQ Management UI: `:15672`
+
+## Step 6: Update the application
+
+On your PC:
+
+``` bash
+docker compose build fastapi-ec2
+docker compose push fastapi-ec2
+```
+
+On EC2:
+
+``` bash
+sudo docker compose pull fastapi-ec2
+sudo docker compose up -d --no-build fastapi-ec2
+```
 
 ## Troubleshooting
 
-| Problem | Cause | Fix |
-| ------- | ----- | --- |
-| `NoBrokersAvailable` | Kafka is not ready yet | Wait, then run the container again |
-| `network fastapi-ec2_default not found` | Services are not started | Complete Step 2 |
-| `port is already allocated` | Port `8000` is in use | Stop the other app or container |
-| `.env` file not found | `.env` is missing | Complete Step 1 |
+-   Check container status: `sudo docker compose ps`
+-   Check logs: `sudo docker compose logs --tail 100 kafka` (or replace
+    `kafka` with `fastapi-ec2` or `rabbitmq`).
+-   RabbitMQ login fails: the old password may still be stored in the
+    existing volume. Run the cleanup commands from Step 4.2.
+-   Check disk space: `df -h /`
+-   The public IP address may change after stopping and starting the
+    instance.
 
-## Commands
+------------------------------------------------------------------------
 
-```
-make install        # install Python and dependencies
-make run            # run locally (start the services first, Step 2)
-make docker-build   # build the image
-make docker-run     # run the container
-make help           # list commands
-```
+## Step 7: Remove everything
 
----
+1.  On EC2, run: `sudo docker compose down -v --rmi all`
+2.  **Terminate** the EC2 instance.
+3.  After termination, delete `launch-wizard-1` if it is no longer
+    needed.
+4.  Delete `ec2-key` if no other instance uses it.
+5.  Check for remaining **Volumes**, **Snapshots**, and **Elastic IPs**.
+6.  Delete the Docker Hub repository.
+7.  On your PC, run: `docker compose down -v --rmi all`
+8.  Check **Billing → Bills** for any remaining charges.
 
-## Manage the Docker image and containers
+Do not delete the default VPC or the `default` security group.
 
-### Stop
+## Cost and security
 
-```bash
-docker stop fastapi-ec2                  # stop the app container (--rm removes it automatically)
-docker compose -p fastapi-ec2 stop       # stop services, keep their containers
-docker compose -p fastapi-ec2 start      # start them again
-```
-
-### Keep the image
-
-The image stays on the machine until you delete it, so you can run it again without rebuilding.
-
-```bash
-docker images                                    # list images
-docker save -o fastapi-ec2.tar fastapi-ec2       # optional: back up to a file
-docker load -i fastapi-ec2.tar                   # restore from the file
-```
-
-### Delete the image
-
-```bash
-docker stop fastapi-ec2                  # if the app is still running
-docker rmi fastapi-ec2                   # delete the app image
-```
-
-### Remove everything of this project
-
-```bash
-docker compose -p fastapi-ec2 down --rmi all -v
-docker rmi fastapi-ec2
-```
-
-`--rmi all` also deletes the Redis, Kafka, Zookeeper and RabbitMQ images, and `-v` deletes their data.
-
-### Clear unused Docker data
-
-```bash
-docker system df          # see disk usage
-docker system prune -a    # delete all unused containers, networks, images and build cache
-```
-
-`docker system prune -a` also removes unused images of your other projects.
+-   `c7i-flex.large`: approximately **\$0.11072/hour**.
+-   Public IPv4 address: **\$0.005/hour**.
+-   EBS storage continues to incur charges even when the EC2 instance is
+    stopped.
+-   Never commit `.env` to Git.
+-   The API does not have authentication enabled. This setup is intended
+    for learning purposes.
