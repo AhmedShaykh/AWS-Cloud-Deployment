@@ -1,3 +1,5 @@
+from sentry_sdk.integrations.starlette import StarletteIntegration;
+from sentry_sdk.integrations.fastapi import FastApiIntegration;
 from src.routes.message import router as message_router;
 from src.config import SENTRY_DSN, SENTRY_ENVIRONMENT;
 from fastapi.exceptions import RequestValidationError;
@@ -10,7 +12,11 @@ import sentry_sdk;
 sentry_sdk.init(
     dsn=SENTRY_DSN,
     environment=SENTRY_ENVIRONMENT,
-    traces_sample_rate=0.1
+    integrations=[
+        StarletteIntegration(),
+        FastApiIntegration(),
+    ],
+    traces_sample_rate=0.3
 );
 
 app = FastAPI(
@@ -31,10 +37,22 @@ app.include_router(api_router);
 
 app.include_router(message_router);
 
-@app.get("/sentry-debug")
+@app.get("/sentry-debug", tags=["Error API"])
 def triggerSentryError():
 
     raise Exception("Sentry Test Error: XYFORA FastAPI");
+
+@app.exception_handler(Exception)
+async def unhandledExceptionHandler(request: Request, exc: Exception):
+
+    sentry_sdk.capture_exception();
+    
+    sentry_sdk.flush(timeout=2);
+
+    return JSONResponse(
+        status_code=500,
+        content={ "error": "Internal Server Error" }
+    );
 
 @app.exception_handler(RequestValidationError)
 async def validationExceptionHandler(request: Request, exc: RequestValidationError):

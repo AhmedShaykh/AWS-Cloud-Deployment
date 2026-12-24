@@ -10,7 +10,11 @@ def captureError(func):
             return func(*args, **kwargs);
 
         except Exception as e:
-            sentry_sdk.capture_exception(e);
+
+            sentry_sdk.capture_exception();
+
+            sentry_sdk.flush(timeout=2);
+            
             raise;
 
     return wrapper;
