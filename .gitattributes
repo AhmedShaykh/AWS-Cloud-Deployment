@@ -1,17 +1,8 @@
 *.html linguist-detectable=true
-
 *.css linguist-detectable=true
-
 *.js linguist-detectable=true
-
 *.ts linguist-detectable=true
-
 *.py linguist-detectable=true
-
 *.sh linguist-detectable=true
-
 *.bat linguist-detectable=true
-
 *Dockerfile linguist-detectable=true
-
-*.yml linguist-detectable=true
