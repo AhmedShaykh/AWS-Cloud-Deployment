@@ -1,9 +1,0 @@
-python-dotenv
-fastapi
-uvicorn
-mangum
-pip
-sqlalchemy
-psycopg2-binary
-pyjwt
-bcrypt
