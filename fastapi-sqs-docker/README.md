@@ -60,6 +60,7 @@ services:
   zookeeper:
     image: confluentinc/cp-zookeeper:7.9.0
     container_name: zookeeper
+    restart: unless-stopped
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
     ports:
@@ -71,6 +72,7 @@ services:
   kafka:
     image: confluentinc/cp-kafka:7.9.0
     container_name: kafka
+    restart: unless-stopped
     depends_on:
       - zookeeper
     ports:
@@ -85,10 +87,17 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
     volumes:
       - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: [ "CMD", "kafka-broker-api-versions", "--bootstrap-server", "kafka:29092" ]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
 
   rabbitmq:
     image: rabbitmq:3-management
     container_name: rabbitmq
+    restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${UI_USER}
       RABBITMQ_DEFAULT_PASS: ${UI_PASSWORD}
@@ -97,10 +106,17 @@ services:
       - "15672:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity" ]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
 
   redis:
     image: redis/redis-stack:latest
     container_name: redis
+    restart: unless-stopped
     ports:
       - "6379:6379"
       - "8001:8001"
@@ -110,8 +126,10 @@ services:
   kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:latest
     container_name: kafka-ui
+    restart: unless-stopped
     depends_on:
-      - kafka
+      kafka:
+        condition: service_healthy
     ports:
       - "8080:8080"
     environment:
@@ -125,10 +143,14 @@ services:
     build: .
     image: ${DOCKER_USER}/fastapi-sqs:latest
     container_name: fastapi-sqs
+    restart: unless-stopped
     depends_on:
-      - kafka
-      - rabbitmq
-      - redis
+      kafka:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
     ports:
       - "${APP_PORT}:8000"
     environment:
