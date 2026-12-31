@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>
+        AWS EBS - Instance $INSTANCE_IP
+    </title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <nav>
+        <div class="wrap">
+            <a href="#" class="logo">
+                AWS Elastic Block Store
+            </a>
+
+            <div class="links">
+                <a href="#instance">
+                    Instance
+                </a>
+
+                <a href="#features">
+                    Features
+                </a>
+            </div>
+
+            <a href="#instance" class="btn solid">
+                View Instance
+            </a>
+        </div>
+    </nav>
+
+    <header class="hero">
+        <div class="wrap">
+            <h1>
+                Reliable cloud
+                <br>
+                storage and servers.
+            </h1>
+
+            <p>
+                Amazon Elastic Block Store provides scalable,
+                persistent block storage for your Amazon EC2 instances.
+            </p>
+
+            <a href="#instance" class="btn solid">
+                View Instance
+            </a>
+
+            <a href="#features" class="btn">
+                Learn more
+            </a>
+        </div>
+    </header>
+
+    <section id="instance">
+        <div class="wrap">
+            <h2>
+                Instance Information
+            </h2>
+
+            <div class="grid">
+                <div class="card">
+                    <h3>
+                        Instance IP Address
+                    </h3>
+
+                    <div class="price">
+                        $INSTANCE_IP
+                    </div>
+
+                    <p>
+                        Current IP address of your Amazon EC2 instance.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h3>
+                        Server Status
+                    </h3>
+
+                    <div class="price">
+                        Active
+                    </div>
+
+                    <p>
+                        Your EC2 instance is serving this page through Nginx.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h3>
+                        Storage Service
+                    </h3>
+
+                    <div class="price">
+                        AWS EBS
+                    </div>
+
+                    <p>
+                        Persistent block storage attached to your EC2 instance.
+                    </p>
+                </div>
+            </div>
+
+            <div class="badge">
+                Load Balancer Test Server
+            </div>
+        </div>
+    </section>
+
+    <section id="features">
+        <div class="wrap">
+            <h2>
+                Features
+            </h2>
+
+            <div class="grid">
+                <div class="card">
+                    <h3>
+                        Persistent Storage
+                    </h3>
+
+                    <p>
+                        Store data independently from your EC2 instance lifecycle.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h3>
+                        High Availability
+                    </h3>
+
+                    <p>
+                        Reliable block storage for cloud applications.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h3>
+                        Scalable Storage
+                    </h3>
+
+                    <p>
+                        Increase storage capacity as your application grows.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h3>
+                        Secure Storage
+                    </h3>
+
+                    <p>
+                        Protect your data using AWS security and encryption.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer>
+        <div class="wrap">
+            <h3>
+                Demo page. Served by Nginx on Amazon EC2.
+            </h3>
+
+            <p>
+                Instance IP: $INSTANCE_IP
+            </p>
+        </div>
+    </footer>
+
+    <script src="script.js"></script>
+
+</body>
+
+</html>
